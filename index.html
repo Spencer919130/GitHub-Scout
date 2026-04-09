@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GitHub 偵察機</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+    }
+
+    .container {
+      background: white;
+      padding: 40px;
+      border-radius: 20px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+      text-align: center;
+      width: 90%; /* 新增：讓寬度自適應 */
+      max-width: 500px;
+      /* 移除 min-width: 400px; 防止在小螢幕爆開 */
+    }
+
+    h1 {
+      color: #333;
+      margin-bottom: 30px;
+      font-size: 28px;
+    }
+
+    .search-box {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+
+    input {
+      padding: 12px 20px;
+      font-size: 16px;
+      border: 2px solid #ddd;
+      border-radius: 10px;
+      outline: none;
+      transition: border-color 0.3s;
+      min-width: 200px;
+    }
+
+    input:focus {
+      border-color: #667eea;
+    }
+
+    button {
+      padding: 12px 30px;
+      font-size: 16px;
+      background: #667eea;
+      color: white;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.3s;
+    }
+
+    button:hover {
+      background: #5a6fd6;
+    }
+
+    button:disabled {
+      background: #ccc;
+      cursor: not-allowed;
+    }
+
+    .user-card {
+      margin-top: 30px;
+      padding: 20px;
+      background: #f8f9fa;
+      border-radius: 15px;
+      display: none;
+    }
+
+    .user-card.show {
+      display: block;
+    }
+
+    .avatar {
+      width: 120px;
+      height: 120px;
+      border-radius: 50%;
+      margin-bottom: 15px;
+      border: 4px solid #667eea;
+    }
+
+    .user-name {
+      font-size: 24px;
+      color: #333;
+      margin-bottom: 15px;
+    }
+
+    .stats {
+      display: flex;
+      justify-content: center;
+      gap: 30px;
+    }
+
+    .stat-item {
+      text-align: center;
+    }
+
+    .stat-number {
+      font-size: 28px;
+      font-weight: bold;
+      color: #667eea;
+    }
+
+    .stat-label {
+      font-size: 14px;
+      color: #666;
+      margin-top: 5px;
+    }
+
+    .loading {
+      margin-top: 20px;
+      color: #666;
+      display: none;
+    }
+
+    .loading.show {
+      display: block;
+    }
+
+    .error {
+      margin-top: 20px;
+      color: #e74c3c;
+      display: none;
+    }
+
+    .error.show {
+      display: block;
+    }
+
+    .languages {
+      margin-top: 20px;
+      padding-top: 20px;
+      border-top: 1px solid #ddd;
+    }
+
+    .languages h3 {
+      font-size: 16px;
+      color: #333;
+      margin-bottom: 15px;
+    }
+
+    .language-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: center;
+    }
+
+    .language-tag {
+      padding: 8px 16px;
+      background: #667eea;
+      color: white;
+      border-radius: 20px;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .language-tag .count {
+      background: rgba(255,255,255,0.3);
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div class="container">
+      <h1>🔍 GitHub 偵察機</h1>
+      
+      <div class="search-box">
+        <!-- 輸入框：v-model 把這裡打的字黏到 username 盒子 -->
+        <input 
+          type="text" 
+          v-model="username" 
+          placeholder="輸入 GitHub 用戶名"
+          @keyup.enter="searchUser"
+        >
+        
+        <!-- 搜尋按鈕：點下去會觸發 searchUser 函式 -->
+        <button @click="searchUser" :disabled="loading">
+          {{ loading ? '搜尋中...' : '搜尋' }}
+        </button>
+      </div>
+
+      <!-- 載入中的提示 -->
+      <div class="loading" :class="{ show: loading }">
+        快遞員正在送件中，請稍候...
+      </div>
+
+      <!-- 錯誤訊息 -->
+      <div class="error" :class="{ show: error }">
+        {{ error }}
+      </div>
+
+      <!-- 用戶資料卡片：當 user 有資料時才顯示 -->
+      <!-- v-if="user" 是開關：user 是空的話，這整塊都不會跑 -->
+      <div class="user-card" :class="{ show: user }" v-if="user">
+        <!-- 大頭照：src 會顯示 avatar_url 盒子裡的圖片 -->
+        <img class="avatar" :src="user.avatar_url" :alt="user.login">
+        
+        <!-- 用戶名稱 -->
+        <div class="user-name">{{ user.name || user.login }}</div>
+        
+        <!-- 統計數據 -->
+        <div class="stats">
+          <div class="stat-item">
+            <div class="stat-number">{{ user.followers }}</div>
+            <div class="stat-label">粉絲</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-number">{{ user.following }}</div>
+            <div class="stat-label">追蹤中</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-number">{{ user.public_repos }}</div>
+            <div class="stat-label">Repo</div>
+          </div>
+        </div>
+
+        <!-- 程式語言統計 -->
+        <div class="languages" v-if="topLanguages.length > 0">
+          <h3>🏆 最常使用的語言</h3>
+          <div class="language-tags">
+            <div 
+              class="language-tag" 
+              v-for="lang in topLanguages" 
+              :key="lang.name"
+            >
+              {{ lang.name }}
+              <span class="count">{{ lang.count }} 個專案</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <script>
+    const app = Vue.createApp({
+      data() {
+        return {
+          // 【名字盒子】一開始是空的
+          username: '',
+          
+          // 【用戶資料盒子】一開始是空的（還沒查到資料）
+          user: null,
+          
+          // 【載入中開關】一開始是關的（false）
+          loading: false,
+          
+          // 【錯誤訊息盒子】一開始是空的
+          error: '',
+          
+          // 【語言統計盒子】一開始是空的
+          topLanguages: []
+        }
+      },
+      
+      // ===== 方法區：放各種功能的地方 =====
+      methods: {
+        // 【搜尋功能】按下按鈕會執行這段程式碼
+        searchUser() {
+          // 拿「名字盒子」裡的名字出來用
+          const name = this.username.trim()
+          
+          // 如果名字是空的，就不要繼續（提早結束）
+          if (!name) {
+            this.error = '請輸入用戶名'
+            return
+          }
+          
+          // ===== 開始搜尋 =====
+          
+          // 1. 打開「載入中開關」
+          this.loading = true
+          
+          // 2. 把「錯誤訊息盒子」清空
+          this.error = ''
+          
+          // 3. 把「用戶資料盒子」清空
+          this.user = null
+          
+          // 4. 用「喊話筒」(fetch) 向 GitHub 發請求
+          fetch('https://api.github.com/users/' + name)
+            
+            // 5. 等 GitHub 回應後，把回應轉成可用的格式
+            .then(function(回應) {
+              return 回應.json()
+            })
+            
+            // 6. 拿到資料了！
+            .then((資料) => {
+              // 檢查 GitHub 有沒有找到這個人
+              if (資料.message === 'Not Found') {
+                // 找不到，顯示錯誤訊息
+                this.error = '找不到這個用戶，請確認名字是否正確'
+              } else {
+                // 找到了！把資料放進「用戶資料盒子」
+                this.user = 資料
+                // 然後去抓他的 Repo，統計語言
+                this.fetchUserLanguages(name)
+              }
+            })
+            
+            // 7. 如果網路或程式有問題，會跳到這裡
+            .catch(() => {
+              this.error = '網路發生問題，請稍後再試'
+            })
+            
+            // 8. 無論成功或失敗，最後都要關掉「載入中開關」
+            .finally(() => {
+              this.loading = false
+            })
+        },
+
+        // 【抓語言功能】去 GitHub 拿這個用戶的 Repo，清點語言
+        fetchUserLanguages(username) {
+          // 跟 GitHub 要這個用戶的 Repo 清單（拿前 30 個）
+          fetch('https://api.github.com/users/' + username + '/repos?per_page=30&sort=updated')
+            .then(function(回應) {
+              return 回應.json()
+            })
+            .then((repos) => {
+              // 建立一個「計數器盒子」，用來統計每個語言出現幾次
+              const 計數器 = {}
+              
+              // 走過每一個 Repo
+              repos.forEach(function(repo) {
+                // 看看這個 Repo 用什麼語言
+                const 語言 = repo.language
+                // 如果有語言（不是空的）
+                if (語言) {
+                  // 計數器 +1
+                  計數器[語言] = (計數器[語言] || 0) + 1
+                }
+              })
+              
+              // 把計數器轉成「排行榜」格式，並排出前三名
+              const 排行榜 = Object.entries(計數器)
+                .map(([name, count]) => ({ name, count }))
+                .sort((a, b) => b.count - a.count)
+                .slice(0, 3)
+              
+              // 把前三名放進「語言統計盒子」
+              this.topLanguages = 排行榜
+            })
+        }
+      }
+    })
+
+    app.mount('#app')
+  </script>
+</body>
+</html>
